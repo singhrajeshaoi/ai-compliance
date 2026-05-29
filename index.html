@@ -57,17 +57,7 @@
   }
 
   .badge {
-    display: inline-block;
-    background: rgba(110,231,183,0.1);
-    border: 1px solid rgba(110,231,183,0.25);
-    color: var(--accent);
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    padding: 5px 14px;
-    border-radius: 999px;
-    margin-bottom: 20px;
+    display: none; /* "Diagnostic IA" label hidden from users */
   }
 
   h1 {
@@ -134,15 +124,7 @@
   }
 
   .field-key {
-    display: inline-block;
-    font-family: monospace;
-    font-size: 10px;
-    color: var(--accent2);
-    background: rgba(129,140,248,0.08);
-    padding: 2px 8px;
-    border-radius: 4px;
-    margin-bottom: 6px;
-    letter-spacing: 0.03em;
+    display: none; /* hidden from users — data-value/data-text attributes still available to JS & Make.com */
   }
 
   /* Radio / Checkbox options */
@@ -810,8 +792,9 @@
     <!-- STEP 13: Results -->
     <div class="step" data-step="13">
       <div class="summary">
-        <h2>✅ Récapitulatif — Données normalisées</h2>
-        <p style="color:var(--muted);font-size:13px;margin-bottom:24px;">Voici exactement ce que le module <strong>Set Variables</strong> de Make.com recevra — avec les vrais textes résolus, prêts pour Mistral.</p>
+        <h2>✅ Diagnostic envoyé</h2>
+        <p id="webhook-status" style="font-size:14px;margin-bottom:20px;font-weight:500;">⏳ Envoi en cours…</p>
+        <p style="color:var(--muted);font-size:13px;margin-bottom:24px;">Données transmises à Make.com avec les textes résolus, prêts pour Mistral.</p>
         <div id="summary-rows"></div>
         <div style="margin-top:24px;">
           <div style="font-size:12px;color:var(--muted);margin-bottom:8px;">JSON prêt pour Make.com / Mistral prompt :</div>
@@ -917,52 +900,78 @@ function prevStep() {
   }
 }
 
-function submitForm() {
+async function submitForm() {
+  // ── PASTE YOUR MAKE.COM WEBHOOK URL HERE ──────────────────────────────────
+  const MAKE_WEBHOOK_URL = 'https://hook.eu1.make.com/REPLACE_WITH_YOUR_WEBHOOK';
+  // ─────────────────────────────────────────────────────────────────────────
+
   // Collect text inputs
-  answers.name = document.getElementById('inp-name').value || '—';
-  answers.email = document.getElementById('inp-email').value || '—';
+  answers.name    = document.getElementById('inp-name').value    || '—';
+  answers.email   = document.getElementById('inp-email').value   || '—';
   answers.company = document.getElementById('inp-company').value || '—';
-  answers.siren = document.getElementById('inp-siren').value || '—';
+  answers.siren   = document.getElementById('inp-siren').value   || '—';
 
-  // Build normalized object (what Make.com Set Variables would output)
+  // Build normalized payload — clean text, no UUIDs
   const today = new Date();
-  const date = `${String(today.getDate()).padStart(2,'0')}/${String(today.getMonth()+1).padStart(2,'0')}/${today.getFullYear()}`;
+  const date  = `${String(today.getDate()).padStart(2,'0')}/${String(today.getMonth()+1).padStart(2,'0')}/${today.getFullYear()}`;
 
-  const normalized = {
-    secteur: answers.sector.text || '—',
-    effectif: answers.employee_count.text || '—',
-    role_ia: answers.role_ai.text || '—',
-    outils_ia: answers.ai_tools.texts.join(', ') || '—',
-    chatbot_yn: answers.chatbot_yn || '—',
-    hr_ai_yn: answers.hr_ai_yn || '—',
-    types_donnees: answers.data_types.text || '—',
-    auto_decision_yn: answers.auto_decision_yn || '—',
-    ai_content_yn: answers.ai_content_yn || '—',
-    vendor_compliance: answers.vendor_compliance.text || '—',
-    ai_literacy: answers.ai_literacy.text || '—',
-    nom_client: answers.name,
-    email_client: answers.email,
-    entreprise: answers.company,
-    siren: answers.siren,
-    date_generation: date
+  const payload = {
+    secteur:           answers.sector.text              || '—',
+    effectif:          answers.employee_count.text      || '—',
+    role_ia:           answers.role_ai.text             || '—',
+    outils_ia:         answers.ai_tools.texts.join(', ')|| '—',
+    chatbot_yn:        answers.chatbot_yn               || '—',
+    hr_ai_yn:          answers.hr_ai_yn                 || '—',
+    types_donnees:     answers.data_types.text          || '—',
+    auto_decision_yn:  answers.auto_decision_yn         || '—',
+    ai_content_yn:     answers.ai_content_yn            || '—',
+    vendor_compliance: answers.vendor_compliance.text   || '—',
+    ai_literacy:       answers.ai_literacy.text         || '—',
+    nom_client:        answers.name,
+    email_client:      answers.email,
+    entreprise:        answers.company,
+    siren:             answers.siren,
+    date_generation:   date
   };
 
+  // Show results screen immediately
+  document.getElementById('progress').style.width = '100%';
+  currentStep = 13;
+  showStep(13);
+
   // Render summary rows
-  const rowsEl = document.getElementById('summary-rows');
-  rowsEl.innerHTML = Object.entries(normalized).map(([k, v]) =>
+  document.getElementById('summary-rows').innerHTML = Object.entries(payload).map(([k, v]) =>
     `<div class="summary-row">
       <span class="summary-key">${k}</span>
       <span class="summary-val">${v}</span>
     </div>`
   ).join('');
 
-  // Render JSON
-  document.getElementById('json-output').textContent = JSON.stringify(normalized, null, 2);
+  // Render JSON preview
+  document.getElementById('json-output').textContent = JSON.stringify(payload, null, 2);
 
-  // Show results
-  document.getElementById('progress').style.width = '100%';
-  currentStep = 13;
-  showStep(13);
+  // POST to Make.com webhook
+  const statusEl = document.getElementById('webhook-status');
+  statusEl.textContent = '⏳ Envoi vers Make.com…';
+  statusEl.style.color = 'var(--muted)';
+
+  try {
+    const res = await fetch(MAKE_WEBHOOK_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (res.ok) {
+      statusEl.textContent = '✅ Données envoyées à Make.com avec succès !';
+      statusEl.style.color = 'var(--accent)';
+    } else {
+      statusEl.textContent = `⚠️ Make.com a répondu avec le code ${res.status}. Vérifiez votre webhook URL.`;
+      statusEl.style.color = 'var(--error)';
+    }
+  } catch (err) {
+    statusEl.textContent = '⚠️ Impossible de joindre Make.com. Vérifiez l\'URL du webhook dans le code (ligne MAKE_WEBHOOK_URL).';
+    statusEl.style.color = 'var(--error)';
+  }
 }
 
 function copyJson() {
